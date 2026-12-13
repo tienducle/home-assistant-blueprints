@@ -1,5 +1,5 @@
 blueprint:
-  name: Light Control (v0.0.5)
+  name: Light Control (v0.0.6)
   description: "Controls lights based on motion and occupancy."
   source_url: https://github.com/tienducle/home-assistant-blueprints/blob/main/automation/light_control.yaml
   domain: automation
@@ -221,17 +221,31 @@ action:
                 {%- else -%}
                   100.0
                 {%- endif -%}
-          - action: system_log.write
-            data:
-              level: debug
-              message: "{{ trigger.id }}. Illuminance average of {{ illuminance_average_value }}lx is lower than threshold {{ illuminance_threshold }}. Turning {{ light_entities }} on to {{ target_brightness_pct }}"
-              logger: "custom.{{ this.entity_id }}"
-          - action: light.turn_on
-            target:
-              entity_id: !input light_entities
-            data:
-              transition: 1
-              brightness_pct: "{{ target_brightness_pct }}"
+              # Only lights that are currently off. Lights that are already on are not touched,
+              # as some lights briefly flash when receiving a turn_on while already on.
+              # Unavailable/unknown lights are skipped as well.
+              lights_to_turn_on: "{{ light_entities | select('is_state', 'off') | list }}"
+          - if:
+            - condition: template
+              value_template: "{{ lights_to_turn_on | length == 0 }}"
+            then:
+            - action: system_log.write
+              data:
+                level: debug
+                message: "{{ trigger.id }}. Illuminance average of {{ illuminance_average_value }}lx is lower than threshold {{ illuminance_threshold }}, but none of {{ light_entities }} is off. Will not take any action."
+                logger: "custom.{{ this.entity_id }}"
+            else:
+            - action: system_log.write
+              data:
+                level: debug
+                message: "{{ trigger.id }}. Illuminance average of {{ illuminance_average_value }}lx is lower than threshold {{ illuminance_threshold }}. Turning {{ lights_to_turn_on }} on to {{ target_brightness_pct }}"
+                logger: "custom.{{ this.entity_id }}"
+            - action: light.turn_on
+              target:
+                entity_id: "{{ lights_to_turn_on }}"
+              data:
+                transition: 1
+                brightness_pct: "{{ target_brightness_pct }}"
           else:
           - action: system_log.write
             data:
