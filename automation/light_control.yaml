@@ -1,5 +1,5 @@
 blueprint:
-  name: Light Control (v0.0.4)
+  name: Light Control (v0.0.5)
   description: "Controls lights based on motion and occupancy."
   source_url: https://github.com/tienducle/home-assistant-blueprints/blob/main/automation/light_control.yaml
   domain: automation
@@ -170,12 +170,10 @@ trigger:
 # Illuminance
   - trigger: numeric_state
     entity_id: !input illuminance_entities
+    # Average of all illuminance sensors with a numeric state. Unavailable/unknown sensors are ignored.
     value_template: >-
-      {%- if illuminance_entities is defined and illuminance_entities|length != 0 %}
-      {{ ((illuminance_entities|map('states')|map('int', default=0)|sum)/(illuminance_entities|length)) }}
-      {%- else %}
-      0
-      {%- endif %}
+      {%- set illuminance_values = (illuminance_entities if illuminance_entities is defined else []) | map('states') | select('is_number') | map('float') | list -%}
+      {{ (illuminance_values | sum) / (illuminance_values | length) if illuminance_values | length > 0 else 0 }}
     above: !input illuminance_exceeding_threshold
     id: illuminance_is_above_threshold
 
@@ -204,8 +202,11 @@ action:
             logger: "custom.{{ this.entity_id }}"
         else:
         - variables:
-            # Average of all illuminance sensors, if available, otherwise it will be 0.
-            illuminance_average_value: "{{ ((illuminance_entities|map('states')|map('int')|sum)/(illuminance_entities|length|default(1, true)))|int }}"
+            # Average of all illuminance sensors with a numeric state. Unavailable/unknown sensors are ignored.
+            # If no sensor is configured or none reports a numeric state, it will be 0.
+            illuminance_average_value: >-
+              {%- set illuminance_values = illuminance_entities | map('states') | select('is_number') | map('float') | list -%}
+              {{ ((illuminance_values | sum) / (illuminance_values | length)) | int if illuminance_values | length > 0 else 0 }}
         - if:
           # If illuminance is below the configured threshold, the lights will be turned on
           - condition: template
@@ -272,8 +273,11 @@ action:
             id: illuminance_is_above_threshold
           then:
             - variables:
-                # Average of all illuminance sensors, if available, otherwise it will be 0.
-                illuminance_average_value: "{{ ((illuminance_entities|map('states')|map('int')|sum)/(illuminance_entities|length|default(1, true)))|int }}"
+                # Average of all illuminance sensors with a numeric state. Unavailable/unknown sensors are ignored.
+                # If no sensor is configured or none reports a numeric state, it will be 0.
+                illuminance_average_value: >-
+                  {%- set illuminance_values = illuminance_entities | map('states') | select('is_number') | map('float') | list -%}
+                  {{ ((illuminance_values | sum) / (illuminance_values | length)) | int if illuminance_values | length > 0 else 0 }}
             - action: system_log.write
               data:
                 level: debug
